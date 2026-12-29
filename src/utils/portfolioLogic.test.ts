@@ -18,12 +18,13 @@ import {
   verifyPasscode,
 } from './portfolioLogic';
 
-test('default seed data has 6 services, 6 clients, 6 projects, and 3 process steps', () => {
+test('default seed data has 6 services, 15 clients, 6 projects, and 3 process steps', () => {
   assert.equal(DEFAULT_PORTFOLIO_DATA.services.length, 6);
-  assert.equal(DEFAULT_PORTFOLIO_DATA.clients.length, 6);
+  assert.equal(DEFAULT_PORTFOLIO_DATA.clients.length, 15);
   assert.equal(DEFAULT_PORTFOLIO_DATA.projects.length, 6);
   assert.equal(DEFAULT_PORTFOLIO_DATA.process.length, 3);
   assert.equal(DEFAULT_PORTFOLIO_DATA.categories.length, 6);
+  assert.equal(DEFAULT_PORTFOLIO_DATA.about?.name.ar, 'مالك راجح');
 });
 
 test('localized text helper selects active language with fallback', () => {
@@ -51,8 +52,9 @@ test('project filtering matches all and specific category keys', () => {
   assert.equal(all.length, 6);
 
   const packaging = filterProjects(DEFAULT_PORTFOLIO_DATA.projects, 'packaging');
-  assert.equal(packaging.length, 1);
-  assert.equal(packaging[0].id, 'prj-packaging-velvet');
+  assert.equal(packaging.length, 2);
+  assert.equal(packaging[0].id, 'prj-branding-aura');
+  assert.equal(packaging[1].id, 'prj-packaging-velvet');
 
   const empty = filterProjects(DEFAULT_PORTFOLIO_DATA.projects, 'nonexistent');
   assert.equal(empty.length, 0);

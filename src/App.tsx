@@ -11,11 +11,15 @@ import type {
 } from './types';
 import { DEFAULT_PORTFOLIO_DATA } from './data/defaultData';
 import {
+  bulkRestoreMediaAssets,
   clearAllMediaAssets,
+  collectReferencedMediaIds,
   loadAllMediaAssets,
+  loadDefaultBackupMedia,
   resolveMediaSrc,
 } from './utils/mediaStore';
 import {
+  hasSavedPortfolioData,
   loadContactSubmissions,
   loadLanguage,
   loadPortfolioData,
@@ -41,6 +45,7 @@ import { ServiceModal } from './components/ServiceModal';
 import { CmsPanel } from './components/cms/CmsPanel';
 
 export default function App() {
+  const [hadLocalDataOnBoot] = useState<boolean>(() => hasSavedPortfolioData());
   const [data, setData] = useState<PortfolioData>(() => loadPortfolioData());
   const [lang, setLang] = useState<Language>(() => loadLanguage());
   const [theme, setTheme] = useState<Theme>(() => loadTheme());
@@ -78,16 +83,57 @@ export default function App() {
     savePortfolioData(data);
   }, [data]);
 
-  // Load uploaded media assets from IndexedDB (with safe fallback)
+  // Load uploaded media assets from IndexedDB, seeding from the default backup JSON
+  // when no local data exists or when referenced default media IDs are missing.
   useEffect(() => {
     let active = true;
-    loadAllMediaAssets().then((assets) => {
-      if (active) setMediaMap(assets);
-    });
+    (async () => {
+      const localAssets = await loadAllMediaAssets();
+      if (!active) return;
+
+      const hasLocalAssets = Object.keys(localAssets).length > 0;
+      if (hasLocalAssets) {
+        setMediaMap(localAssets);
+      }
+
+      const missingIds = collectReferencedMediaIds(data).filter(
+        (id) => !localAssets[id]?.dataUrl,
+      );
+      if (hadLocalDataOnBoot && hasLocalAssets && missingIds.length === 0) {
+        return;
+      }
+
+      const backupMedia = await loadDefaultBackupMedia();
+      if (!active || Object.keys(backupMedia).length === 0) {
+        if (!hasLocalAssets && active) setMediaMap(localAssets);
+        return;
+      }
+
+      const merged: Record<string, MediaAssetRecord> = {
+        ...backupMedia,
+        ...localAssets,
+      };
+      setMediaMap(merged);
+
+      if (!hadLocalDataOnBoot) {
+        await bulkRestoreMediaAssets(backupMedia);
+      } else {
+        const toSeed: Record<string, MediaAssetRecord> = {};
+        for (const id of missingIds) {
+          if (backupMedia[id]) toSeed[id] = backupMedia[id];
+        }
+        if (Object.keys(toSeed).length > 0) {
+          await bulkRestoreMediaAssets(toSeed);
+        }
+      }
+    })();
+
     return () => {
       active = false;
     };
-  }, []);
+    // Run once on initial boot so newer local edits always take precedence.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hadLocalDataOnBoot]);
 
   const themeConfig = normalizeThemeConfig(data.theme);
   const aboutContent = data.about ?? DEFAULT_PORTFOLIO_DATA.about!;
@@ -121,11 +167,15 @@ export default function App() {
   };
 
   const handleResetDefaults = () => {
-    void clearAllMediaAssets();
-    setMediaMap({});
     const fresh = resetPortfolioData();
     setData(fresh);
     setActiveCategory('all');
+    void (async () => {
+      await clearAllMediaAssets();
+      const backupMedia = await loadDefaultBackupMedia();
+      setMediaMap(backupMedia);
+      await bulkRestoreMediaAssets(backupMedia);
+    })();
   };
 
   const handleInquirySubmit = (submission: ContactSubmission) => {

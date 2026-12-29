@@ -161,11 +161,40 @@ export async function clearAllMediaAssets(): Promise<void> {
 export async function bulkRestoreMediaAssets(
   assets: Record<string, MediaAssetRecord>,
 ): Promise<void> {
-  for (const record of Object.values(assets)) {
-    if (record?.id && record?.dataUrl) {
-      await saveMediaAsset(record);
+  const validRecords = Object.values(assets).filter(
+    (record): record is MediaAssetRecord => Boolean(record?.id && record?.dataUrl),
+  );
+  if (validRecords.length === 0) return;
+
+  for (const record of validRecords) {
+    memoryCache.set(record.id, record);
+  }
+  if (typeof window === 'undefined') return;
+
+  if (hasIndexedDB()) {
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        for (const record of validRecords) {
+          store.put(record);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      return;
+    } catch {
+      // Fall back to safe localStorage/memory cache
     }
   }
+
+  const fallback = readFallbackMap();
+  for (const record of validRecords) {
+    fallback[record.id] = record;
+  }
+  writeFallbackMap(fallback);
 }
 
 function fileToDataUrl(file: File): Promise<string> {
@@ -254,13 +283,55 @@ export async function processUploadedImage(
   return record;
 }
 
+export const DEFAULT_BACKUP_URL = '/assets/aistudio/makrageh-backup-2026-12-29_3c9ab7d4.json';
+
+export function collectReferencedMediaIds(data: unknown): string[] {
+  const refs = new Set<string>();
+  const scan = (value: unknown) => {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      for (const item of value) scan(item);
+      return;
+    }
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if ((key.endsWith('MediaId') || key === 'mediaId') && typeof entry === 'string' && entry) {
+        refs.add(entry);
+      } else {
+        scan(entry);
+      }
+    }
+  };
+  scan(data);
+  return Array.from(refs);
+}
+
+export async function loadDefaultBackupMedia(): Promise<Record<string, MediaAssetRecord>> {
+  if (typeof fetch !== 'function') return {};
+  try {
+    const url = resolveBaseAssetUrl(DEFAULT_BACKUP_URL);
+    const response = await fetch(url);
+    if (!response.ok) return {};
+    const parsed = (await response.json()) as { media?: Record<string, MediaAssetRecord> };
+    if (!parsed || typeof parsed.media !== 'object' || !parsed.media) return {};
+    const result: Record<string, MediaAssetRecord> = {};
+    for (const [id, record] of Object.entries(parsed.media)) {
+      if (record && typeof record.id === 'string' && typeof record.dataUrl === 'string' && record.dataUrl) {
+        result[id] = record;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
 export function resolveBaseAssetUrl(
   rawUrl: string | undefined,
   baseUrl?: string,
 ): string {
   const trimmed = rawUrl?.trim() ?? '';
   if (!trimmed) return '';
-  if (trimmed.startsWith('/src/assets/')) {
+  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/')) {
     const resolvedBase =
       baseUrl ??
       (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL

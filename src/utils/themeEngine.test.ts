@@ -6,7 +6,11 @@ import {
   normalizePortfolioData,
   parseImportBundle,
 } from './portfolioLogic.ts';
-import { resolveBaseAssetUrl } from './mediaStore.ts';
+import {
+  DEFAULT_BACKUP_URL,
+  collectReferencedMediaIds,
+  resolveBaseAssetUrl,
+} from './mediaStore.ts';
 import {
   COLOR_PRESETS,
   DEFAULT_THEME_CONFIG,
@@ -375,7 +379,7 @@ test('export and import backup round-trip preserves about, sizing, alignment, se
   assert.equal(parsed.media['avatar-1']?.name, 'portrait.webp');
 });
 
-test('resolveBaseAssetUrl rewrites /src/assets/ for GitHub Pages subpaths without breaking external or data URLs', () => {
+test('resolveBaseAssetUrl rewrites /src/assets/ and /assets/ for subpaths without breaking external or data URLs', () => {
   assert.equal(
     resolveBaseAssetUrl('/src/assets/images/demo.jpg', '/makrageh/'),
     '/makrageh/src/assets/images/demo.jpg',
@@ -389,6 +393,14 @@ test('resolveBaseAssetUrl rewrites /src/assets/ for GitHub Pages subpaths withou
     './src/assets/images/demo.jpg',
   );
   assert.equal(
+    resolveBaseAssetUrl(DEFAULT_BACKUP_URL, './'),
+    './assets/aistudio/makrageh-backup-2026-12-29_3c9ab7d4.json',
+  );
+  assert.equal(
+    resolveBaseAssetUrl(DEFAULT_BACKUP_URL, '/makrageh/'),
+    '/makrageh/assets/aistudio/makrageh-backup-2026-12-29_3c9ab7d4.json',
+  );
+  assert.equal(
     resolveBaseAssetUrl('https://example.com/photo.jpg', '/makrageh/'),
     'https://example.com/photo.jpg',
   );
@@ -396,4 +408,12 @@ test('resolveBaseAssetUrl rewrites /src/assets/ for GitHub Pages subpaths withou
     resolveBaseAssetUrl('data:image/png;base64,AAAA', '/makrageh/'),
     'data:image/png;base64,AAAA',
   );
+});
+
+test('collectReferencedMediaIds finds all 20 media references in default backup data', () => {
+  const refs = collectReferencedMediaIds(DEFAULT_PORTFOLIO_DATA);
+  assert.equal(refs.length, 20);
+  assert.ok(refs.includes(DEFAULT_PORTFOLIO_DATA.identity.logoMediaId!));
+  assert.ok(refs.includes(DEFAULT_PORTFOLIO_DATA.about!.avatarMediaId!));
+  assert.ok(refs.includes(DEFAULT_PORTFOLIO_DATA.projects[0].coverMediaId!));
 });

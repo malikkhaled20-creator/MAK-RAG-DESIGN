@@ -7,6 +7,14 @@ const LANG_KEY = 'makrageh_lang_v1';
 const THEME_KEY = 'makrageh_theme_v1';
 const INQUIRIES_KEY = 'makrageh_inquiries_v1';
 
+export function hasSavedPortfolioData(): boolean {
+  try {
+    return window.localStorage.getItem(DATA_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function loadPortfolioData(): PortfolioData {
   try {
     const raw = window.localStorage.getItem(DATA_KEY);
