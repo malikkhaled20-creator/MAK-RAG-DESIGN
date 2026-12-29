@@ -10,6 +10,7 @@ import type {
   ThemeColors,
   ThemeConfig,
 } from '../types';
+import { DEFAULT_MEDIA_ASSETS } from '../data/defaultMedia';
 import { saveMediaAsset } from './mediaStore';
 
 export interface FontOption {
@@ -603,7 +604,7 @@ export function syncCustomFontFaces(
 
   const rules: string[] = [];
   for (const font of customFonts) {
-    const asset = mediaMap[font.mediaId];
+    const asset = mediaMap[font.mediaId] ?? DEFAULT_MEDIA_ASSETS[font.mediaId];
     if (!asset?.dataUrl) continue;
     const safeFamily = sanitizeFontFamilyName(font.familyName);
     rules.push(

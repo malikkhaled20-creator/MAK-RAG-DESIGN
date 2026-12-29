@@ -1,4 +1,5 @@
 import type { MediaAssetRecord } from '../types';
+import { DEFAULT_MEDIA_ASSETS } from '../data/defaultMedia';
 
 const DB_NAME = 'makrageh_media_db';
 const DB_VERSION = 1;
@@ -306,23 +307,7 @@ export function collectReferencedMediaIds(data: unknown): string[] {
 }
 
 export async function loadDefaultBackupMedia(): Promise<Record<string, MediaAssetRecord>> {
-  if (typeof fetch !== 'function') return {};
-  try {
-    const url = resolveBaseAssetUrl(DEFAULT_BACKUP_URL);
-    const response = await fetch(url);
-    if (!response.ok) return {};
-    const parsed = (await response.json()) as { media?: Record<string, MediaAssetRecord> };
-    if (!parsed || typeof parsed.media !== 'object' || !parsed.media) return {};
-    const result: Record<string, MediaAssetRecord> = {};
-    for (const [id, record] of Object.entries(parsed.media)) {
-      if (record && typeof record.id === 'string' && typeof record.dataUrl === 'string' && record.dataUrl) {
-        result[id] = record;
-      }
-    }
-    return result;
-  } catch {
-    return {};
-  }
+  return { ...DEFAULT_MEDIA_ASSETS };
 }
 
 export function resolveBaseAssetUrl(
@@ -350,8 +335,13 @@ export function resolveMediaSrc(
   mediaId?: string,
   fallbackUrl?: string,
 ): string {
-  if (mediaId && mediaMap[mediaId]?.dataUrl) {
-    return mediaMap[mediaId].dataUrl;
+  if (mediaId) {
+    if (mediaMap[mediaId]?.dataUrl) {
+      return mediaMap[mediaId].dataUrl;
+    }
+    if (DEFAULT_MEDIA_ASSETS[mediaId]?.dataUrl) {
+      return DEFAULT_MEDIA_ASSETS[mediaId].dataUrl;
+    }
   }
   return resolveBaseAssetUrl(fallbackUrl);
 }

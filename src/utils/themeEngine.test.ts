@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_PORTFOLIO_DATA } from '../data/defaultData.ts';
 import {
+  DEFAULT_MEDIA_ASSETS,
+  DEFAULT_MEDIA_COUNT,
+} from '../data/defaultMedia.ts';
+import {
   createExportBundle,
   normalizePortfolioData,
   parseImportBundle,
@@ -10,6 +14,7 @@ import {
   DEFAULT_BACKUP_URL,
   collectReferencedMediaIds,
   resolveBaseAssetUrl,
+  resolveMediaSrc,
 } from './mediaStore.ts';
 import {
   COLOR_PRESETS,
@@ -416,4 +421,33 @@ test('collectReferencedMediaIds finds all 20 media references in default backup 
   assert.ok(refs.includes(DEFAULT_PORTFOLIO_DATA.identity.logoMediaId!));
   assert.ok(refs.includes(DEFAULT_PORTFOLIO_DATA.about!.avatarMediaId!));
   assert.ok(refs.includes(DEFAULT_PORTFOLIO_DATA.projects[0].coverMediaId!));
+});
+
+test('DEFAULT_MEDIA_ASSETS statically embeds all 45 data URLs and resolves without IndexedDB', () => {
+  const keys = Object.keys(DEFAULT_MEDIA_ASSETS);
+  assert.equal(DEFAULT_MEDIA_COUNT, 45);
+  assert.equal(keys.length, 45);
+
+  for (const key of keys) {
+    const entry = DEFAULT_MEDIA_ASSETS[key];
+    assert.ok(entry?.id === key, `Missing or mismatched id for ${key}`);
+    assert.ok(
+      typeof entry.dataUrl === 'string' && entry.dataUrl.startsWith('data:'),
+      `Invalid dataUrl for ${key}`,
+    );
+  }
+
+  const refs = collectReferencedMediaIds(DEFAULT_PORTFOLIO_DATA);
+  assert.equal(refs.length, 20);
+  for (const refId of refs) {
+    const resolved = resolveMediaSrc({}, refId);
+    assert.ok(
+      resolved.startsWith('data:'),
+      `Reference ${refId} failed to resolve from static defaults with empty mediaMap`,
+    );
+  }
+
+  assert.ok(
+    resolveMediaSrc({}, DEFAULT_PORTFOLIO_DATA.identity.logoMediaId).startsWith('data:'),
+  );
 });

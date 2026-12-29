@@ -10,16 +10,13 @@ import type {
   Theme,
 } from './types';
 import { DEFAULT_PORTFOLIO_DATA } from './data/defaultData';
+import { DEFAULT_MEDIA_ASSETS } from './data/defaultMedia';
 import {
-  bulkRestoreMediaAssets,
   clearAllMediaAssets,
-  collectReferencedMediaIds,
   loadAllMediaAssets,
-  loadDefaultBackupMedia,
   resolveMediaSrc,
 } from './utils/mediaStore';
 import {
-  hasSavedPortfolioData,
   loadContactSubmissions,
   loadLanguage,
   loadPortfolioData,
@@ -45,11 +42,12 @@ import { ServiceModal } from './components/ServiceModal';
 import { CmsPanel } from './components/cms/CmsPanel';
 
 export default function App() {
-  const [hadLocalDataOnBoot] = useState<boolean>(() => hasSavedPortfolioData());
   const [data, setData] = useState<PortfolioData>(() => loadPortfolioData());
   const [lang, setLang] = useState<Language>(() => loadLanguage());
   const [theme, setTheme] = useState<Theme>(() => loadTheme());
-  const [mediaMap, setMediaMap] = useState<Record<string, MediaAssetRecord>>({});
+  const [mediaMap, setMediaMap] = useState<Record<string, MediaAssetRecord>>(
+    () => ({ ...DEFAULT_MEDIA_ASSETS }),
+  );
   const [inquiries, setInquiries] = useState<ContactSubmission[]>(() =>
     loadContactSubmissions(),
   );
@@ -83,57 +81,27 @@ export default function App() {
     savePortfolioData(data);
   }, [data]);
 
-  // Load uploaded media assets from IndexedDB, seeding from the default backup JSON
-  // when no local data exists or when referenced default media IDs are missing.
+  // Overlay any newer locally uploaded media assets stored in IndexedDB.
+  // Primary default media is always available synchronously from DEFAULT_MEDIA_ASSETS.
   useEffect(() => {
     let active = true;
-    (async () => {
-      const localAssets = await loadAllMediaAssets();
-      if (!active) return;
-
-      const hasLocalAssets = Object.keys(localAssets).length > 0;
-      if (hasLocalAssets) {
-        setMediaMap(localAssets);
-      }
-
-      const missingIds = collectReferencedMediaIds(data).filter(
-        (id) => !localAssets[id]?.dataUrl,
-      );
-      if (hadLocalDataOnBoot && hasLocalAssets && missingIds.length === 0) {
-        return;
-      }
-
-      const backupMedia = await loadDefaultBackupMedia();
-      if (!active || Object.keys(backupMedia).length === 0) {
-        if (!hasLocalAssets && active) setMediaMap(localAssets);
-        return;
-      }
-
-      const merged: Record<string, MediaAssetRecord> = {
-        ...backupMedia,
-        ...localAssets,
-      };
-      setMediaMap(merged);
-
-      if (!hadLocalDataOnBoot) {
-        await bulkRestoreMediaAssets(backupMedia);
-      } else {
-        const toSeed: Record<string, MediaAssetRecord> = {};
-        for (const id of missingIds) {
-          if (backupMedia[id]) toSeed[id] = backupMedia[id];
-        }
-        if (Object.keys(toSeed).length > 0) {
-          await bulkRestoreMediaAssets(toSeed);
-        }
-      }
-    })();
+    loadAllMediaAssets()
+      .then((localAssets) => {
+        if (!active || Object.keys(localAssets).length === 0) return;
+        setMediaMap((prev) => ({
+          ...DEFAULT_MEDIA_ASSETS,
+          ...prev,
+          ...localAssets,
+        }));
+      })
+      .catch(() => {
+        // Embedded DEFAULT_MEDIA_ASSETS remains active even if IndexedDB is unavailable.
+      });
 
     return () => {
       active = false;
     };
-    // Run once on initial boot so newer local edits always take precedence.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hadLocalDataOnBoot]);
+  }, []);
 
   const themeConfig = normalizeThemeConfig(data.theme);
   const aboutContent = data.about ?? DEFAULT_PORTFOLIO_DATA.about!;
@@ -170,12 +138,8 @@ export default function App() {
     const fresh = resetPortfolioData();
     setData(fresh);
     setActiveCategory('all');
-    void (async () => {
-      await clearAllMediaAssets();
-      const backupMedia = await loadDefaultBackupMedia();
-      setMediaMap(backupMedia);
-      await bulkRestoreMediaAssets(backupMedia);
-    })();
+    setMediaMap({ ...DEFAULT_MEDIA_ASSETS });
+    void clearAllMediaAssets();
   };
 
   const handleInquirySubmit = (submission: ContactSubmission) => {
